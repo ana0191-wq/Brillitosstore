@@ -2857,9 +2857,11 @@ async function recargarVentasStock(){
 }
 function prepararVentaItems(items){
   return items.map(it=>{
-    const p=productos.find(x=>x.id==(it.producto_id||it.id))||{};
+    // Usar solo producto_id. En edición, it.id es el id de la fila venta_items, no del producto.
+    const pid=(it.producto_id===''||it.producto_id===undefined||it.producto_id===null)?null:it.producto_id;
+    const p=productos.find(x=>x.id==pid)||{};
     const vr=(p.producto_variantes||[]).find(x=>x.id==it.variante_id);
-    return {...it,producto_id:it.producto_id||it.id||null,
+    return {...it,producto_id:pid,
       variante_id:it.variante_id||null,variante_nombre:it.variante_nombre||(vr&&vr.nombre)||null,
       imagen_url:it.imagen_url||(vr&&vr.imagen)||p.imagen||(p.imagenes||[])[0]||null};
   });
@@ -3175,6 +3177,8 @@ function actualizarItem(i,campo,val,t){
   else{ const s=document.querySelectorAll('#apt-items-lista .item-subtotal'); if(s[i]) s[i].textContent='$'+arr[i].subtotal.toFixed(2); calcularTotalApt(); }
 }
 function buscarProdItem(input,idx,t){
+  // Guardar el texto escrito: en apartados el input no pasa por actualizarItem.
+  actualizarItem(idx,'nombre',input.value,t);
   var q=input.value.toLowerCase().trim();
   var resId=t==='v'?'prod-res-'+idx:'apt-prod-res-'+idx;
   var res=document.getElementById(resId);
@@ -3188,7 +3192,6 @@ function buscarProdItem(input,idx,t){
   res.style.left=rect.left+'px';
   res.style.width=Math.max(rect.width, 260)+'px';
   var matches=productos.filter(function(p){return p.nombre&&p.nombre.toLowerCase().includes(q);}).slice(0,8);
-  if(!matches.length){res.style.display='none';return;}
   res.style.display='block';
   res.style.position='fixed';
   res.style.zIndex='999999';
@@ -3226,6 +3229,17 @@ function buscarProdItem(input,idx,t){
   crearDiv.addEventListener('mousedown',function(e){e.preventDefault();e.stopPropagation();crearProdDesdeVenta(idx,nombreActual,t);});
   crearDiv.addEventListener('touchend',function(e){e.preventDefault();e.stopPropagation();crearProdDesdeVenta(idx,nombreActual,t);});
   res.appendChild(crearDiv);
+  var usarDiv=document.createElement('div');
+  usarDiv.className='prod-result'; usarDiv.style.cssText='cursor:pointer;border-top:1px dashed #fce4ec';
+  var uIc=document.createElement('div'); uIc.style.cssText='width:36px;height:36px;border-radius:8px;background:#fce7f3;display:flex;align-items:center;justify-content:center;font-size:18px'; uIc.textContent='✍️';
+  var uInfo=document.createElement('div'); uInfo.style.flex='1';
+  var uTit=document.createElement('div'); uTit.style.cssText='font-weight:700;font-size:13px;color:var(--pink-dark)'; uTit.textContent='Usar: "'+nombreActual+'"';
+  var uSub=document.createElement('div'); uSub.style.cssText='font-size:11px;color:#888'; uSub.textContent='Producto libre, sin inventario';
+  uInfo.appendChild(uTit); uInfo.appendChild(uSub);
+  usarDiv.appendChild(uIc); usarDiv.appendChild(uInfo);
+  usarDiv.addEventListener('mousedown',function(e){e.preventDefault();e.stopPropagation();crearProdDesdeVenta(idx,nombreActual,t);});
+  usarDiv.addEventListener('touchend',function(e){e.preventDefault();e.stopPropagation();crearProdDesdeVenta(idx,nombreActual,t);});
+  res.appendChild(usarDiv);
   res.style.display='block';
 }
 var _prodMap={};
@@ -3720,9 +3734,20 @@ function renderAptItems(){
 }
 function agregarItemApt(){ aptItems.push({producto_id:'',producto_nombre:'',precio_unitario:0,cantidad:1,subtotal:0}); renderAptItems(); }
 function calcularTotalApt(){ document.getElementById('apt-total').textContent='$'+aptItems.reduce((s,i)=>s+parseFloat(i.subtotal||0),0).toFixed(2); }
+function sincronizarNombresApartado(){
+  document.querySelectorAll('#apt-items-lista .item-row').forEach(function(row,i){
+    var inp=row.querySelector('.search-wrap input[type=text]');
+    if(!inp||!aptItems[i]) return;
+    var typed=inp.value;
+    if(typed!==(aptItems[i].producto_nombre||'')) actualizarItem(i,'nombre',typed,'apt');
+    else aptItems[i].producto_nombre=typed;
+  });
+}
 async function guardarApartado(){
+  sincronizarNombresApartado();
   const nombre=document.getElementById('apt-cliente-search').value.trim();
   if(!nombre||!aptItems.length){ toast('⚠️ Nombre y al menos un producto'); return; }
+  if(aptItems.some(function(it){return !String(it.producto_nombre||'').trim();})){ toast('⚠️ Escribe el nombre de cada producto'); return; }
   if(!stockSuficienteApartado(aptItems)){ return; }
   const total=aptItems.reduce((s,i)=>s+parseFloat(i.subtotal||0),0);
   const adelanto=parseFloat(document.getElementById('apt-adelanto').value)||0;
